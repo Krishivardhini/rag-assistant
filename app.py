@@ -1,4 +1,6 @@
 import os
+from pathlib import Path
+
 import streamlit as st
 from dotenv import load_dotenv
 from streamlit.errors import StreamlitSecretNotFoundError
@@ -24,28 +26,25 @@ def get_setting(name: str) -> str:
 
 st.set_page_config(page_title="Hybrid RAG Assistant", page_icon="🤖")
 st.title("🤖 Qdrant Hybrid RAG Assistant")
-st.caption("Qdrant Cloud (Dense + BM25) + Gemini 3.5 Flash")
+st.caption("Local Qdrant DB (Dense + BM25) + Gemini 3.5 Flash")
 
 gemini_api_key = get_setting("GEMINI_API_KEY")
-qdrant_url = get_setting("QDRANT_URL")
-qdrant_api_key = get_setting("QDRANT_API_KEY")
 
 
 @st.cache_resource
-def load_retriever(url: str, api_key: str):
+def load_retriever():
     dense_embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
     sparse_embeddings = FastEmbedSparse(model_name="Qdrant/bm25")
     return QdrantVectorStore.from_existing_collection(
         embedding=dense_embeddings,
         sparse_embedding=sparse_embeddings,
-        url=url,
-        api_key=api_key,
+        path=str(Path(__file__).resolve().parent / "qdrant_db"),
         collection_name="company_policy",
         retrieval_mode=RetrievalMode.HYBRID,
     )
 
 
-qdrant = load_retriever(qdrant_url, qdrant_api_key)
+qdrant = load_retriever()
 llm = ChatGoogleGenerativeAI(
     model="gemini-3.5-flash",
     temperature=0,
