@@ -7,6 +7,7 @@ from streamlit.errors import StreamlitSecretNotFoundError
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_qdrant import FastEmbedSparse, QdrantVectorStore, RetrievalMode
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_google_genai.chat_models import GoogleRateLimitError
 
 load_dotenv()
 
@@ -49,6 +50,7 @@ llm = ChatGoogleGenerativeAI(
     model="gemini-3.5-flash",
     temperature=0,
     api_key=gemini_api_key,
+    retries=1,
 )
 
 # 3. Ask Question & Display Answer
@@ -58,17 +60,26 @@ query = st.text_input(
 )
 
 if st.button("Ask") and query:
-    with st.spinner("Searching Qdrant Hybrid DB..."):
+    with st.spinner("Searching Qdrant..."):
         relevant_docs = qdrant.similarity_search(query, k=3)
         context = "\n\n".join([doc.page_content for doc in relevant_docs])
 
-        prompt = f"Answer in clean Markdown using ONLY this context:\n{context}\n\nQuestion: {query}"
-        response = llm.invoke(prompt)
-        answer = response.content[0]["text"] if isinstance(response.content, list) else response.content
+    prompt = f"Answer in clean Markdown using ONLY this context:\n{context}\n\nQuestion: {query}"
+    try:
+        with st.spinner("Generating answer with Gemini..."):
+            response = llm.invoke(prompt)
+    except GoogleRateLimitError:
+        st.error(
+            "Gemini's API rate limit or quota was reached. Wait before retrying, "
+            "or check the key's quota and billing in Google AI Studio."
+        )
+        st.stop()
 
-        st.markdown("### Answer")
-        st.markdown(answer)
+    answer = response.content[0]["text"] if isinstance(response.content, list) else response.content
 
-        with st.expander("View Retrieved Hybrid Chunks"):
-            for i, doc in enumerate(relevant_docs, 1):
-                st.markdown(f"**Chunk {i}:** {doc.page_content}")
+    st.markdown("### Answer")
+    st.markdown(answer)
+
+    with st.expander("View Retrieved Hybrid Chunks"):
+        for i, doc in enumerate(relevant_docs, 1):
+            st.markdown(f"**Chunk {i}:** {doc.page_content}")
